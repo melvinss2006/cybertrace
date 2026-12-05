@@ -28,17 +28,6 @@ def get_automata_patterns() -> List[AutomatonPatternResponse]:
     return [AutomatonPatternResponse(**p) for p in list_patterns()]
 
 
-@router.get(
-    "/patterns/{pattern_id}",
-    response_model=AutomatonPatternResponse,
-    responses={404: {"model": ErrorResponse}},
-)
-def get_automaton_pattern(pattern_id: str) -> AutomatonPatternResponse:
-    """Return metadata, states, and transitions for a specific pattern."""
-    model = get_pattern(pattern_id)
-    return AutomatonPatternResponse(**serialize_pattern_metadata(model))
-
-
 @router.post(
     "/simulate",
     response_model=SimulationResponse,
@@ -58,3 +47,19 @@ def run_automaton_simulation(payload: SimulationRequest) -> SimulationResponse:
         )
     result = simulate_pattern(payload.pattern_id, payload.input)
     return SimulationResponse(**result)
+
+
+@router.get(
+    "/patterns/{pattern_id}",
+    response_model=AutomatonPatternResponse,
+    responses={404: {"model": ErrorResponse}},
+)
+@router.get(
+    "/{pattern_id}",
+    response_model=AutomatonPatternResponse,
+    responses={404: {"model": ErrorResponse}},
+)
+def get_automaton_pattern(pattern_id: str) -> AutomatonPatternResponse:
+    """Return metadata, states, and transitions for a specific pattern."""
+    model = get_pattern(pattern_id)
+    return AutomatonPatternResponse(**serialize_pattern_metadata(model))

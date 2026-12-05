@@ -1,5 +1,7 @@
 """Authentication business logic."""
 
+import re
+
 from fastapi import status
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
@@ -30,30 +32,50 @@ def _build_token_response(user: User) -> TokenResponse:
     )
 
 
+def _derive_unique_username(db: Session, email: str) -> str:
+    """Derive a clean unique username from an email address when omitted."""
+    local_part = re.sub(r"[^a-zA-Z0-9_.-]", "_", email.split("@", 1)[0]).strip("._-")
+    base = (local_part or "analyst")[:40]
+    if len(base) < 3:
+        base = f"{base}_user"
+
+    candidate = base
+    suffix = 1
+    while db.execute(select(User.id).where(User.username == candidate)).scalar_one_or_none() is not None:
+        candidate = f"{base}_{suffix}"
+        suffix += 1
+    return candidate
+
+
 def register_user(db: Session, payload: UserRegisterRequest) -> TokenResponse:
     """Register a new analyst user and issue an initial access token."""
-    existing = db.execute(
-        select(User).where(
-            or_(User.email == payload.email, User.username == payload.username)
-        )
+    email_existing = db.execute(
+        select(User).where(User.email == payload.email)
     ).scalar_one_or_none()
-
-    if existing is not None:
-        if existing.email == payload.email:
-            raise AppError(
-                status_code=status.HTTP_409_CONFLICT,
-                code="email_already_registered",
-                message="An account with this email already exists.",
-            )
+    if email_existing is not None:
         raise AppError(
             status_code=status.HTTP_409_CONFLICT,
-            code="username_already_taken",
-            message="This username is already taken.",
+            code="email_already_registered",
+            message="An account with this email already exists.",
         )
+
+    username = payload.username
+    if username is not None:
+        username_existing = db.execute(
+            select(User).where(User.username == username)
+        ).scalar_one_or_none()
+        if username_existing is not None:
+            raise AppError(
+                status_code=status.HTTP_409_CONFLICT,
+                code="username_already_taken",
+                message="This username is already taken.",
+            )
+    else:
+        username = _derive_unique_username(db, payload.email)
 
     user = User(
         email=payload.email,
-        username=payload.username,
+        username=username,
         full_name=payload.full_name,
         hashed_password=hash_password(payload.password),
         role="analyst",

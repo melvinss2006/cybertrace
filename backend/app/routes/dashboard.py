@@ -14,6 +14,11 @@ router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
 
 
 @router.get(
+    "",
+    response_model=DashboardSummaryResponse,
+    responses={401: {"model": ErrorResponse}},
+)
+@router.get(
     "/summary",
     response_model=DashboardSummaryResponse,
     responses={401: {"model": ErrorResponse}},

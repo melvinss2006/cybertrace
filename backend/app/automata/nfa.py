@@ -28,6 +28,7 @@ class BranchingSubstringNFA:
         self.sample_negative = sample_negative
 
         self.initial_state = "q0"
+        self.alphabet = sorted({ch for phrase in self.branches for ch in phrase})
         self.alphabet_policy = (
             "Input is normalized to lowercase ASCII. NFA maintains a set of active states "
             "using epsilon (ε) closure from q0 into each pattern branch, plus a q0 self-loop "
@@ -153,6 +154,10 @@ class BranchingSubstringNFA:
                     "to_states": after_sorted,
                     "matched_prefix": "",
                     "is_accepting_after_step": bool(active & accepting_set),
+                    "explanation": (
+                        f"Read '{original_ch}' with active set {{{', '.join(before_sorted)}}}; "
+                        f"ε-closure moved to {{{', '.join(after_sorted)}}}."
+                    ),
                 }
             )
 

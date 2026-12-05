@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 60
 
     upload_dir: str = "./uploads"
-    max_upload_size_bytes: int = 5 * 1024 * 1024  # 5 MiB
+    max_upload_size_bytes: int = 50 * 1024 * 1024  # 50 MiB
     allowed_upload_extensions: str = ".txt,.log,.csv"
 
     # Detection engine thresholds

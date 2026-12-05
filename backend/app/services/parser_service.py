@@ -24,6 +24,7 @@ _HTTP_RE = re.compile(
     r"\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+([^\s\"']+)(?:\s+HTTP/\d\.\d\"?)?(?:\s+(\d{3}))?\b"
 )
 _TRAILING_STATUS_RE = re.compile(r"\s(\d{3})(?:\s|$)")
+_LOG_LEVEL_RE = re.compile(r"\b(CRITICAL|ERROR|WARN(?:ING)?|INFO|DEBUG)\b", re.IGNORECASE)
 
 _FAILED_HINT_RE = re.compile(
     r"(?:failed\s+login|login\s+failed|authentication\s+failure|invalid\s+password|failed\s+password)",
@@ -107,6 +108,15 @@ def _classify_event_type(line: str, http_method: Optional[str]) -> str:
     return "log_event"
 
 
+def _extract_log_level(line: str) -> Optional[str]:
+    """Extract normalized log severity level token if present."""
+    match = _LOG_LEVEL_RE.search(line)
+    if not match:
+        return None
+    lvl = match.group(1).upper()
+    return "WARN" if lvl == "WARNING" else lvl
+
+
 def parse_text_line(line_number: int, raw_line: str) -> ParsedLogLine:
     """Parse and normalize a plain-text .log or .txt line."""
     parsed_ts = parse_timestamp(raw_line)
@@ -132,6 +142,9 @@ def parse_text_line(line_number: int, raw_line: str) -> ParsedLogLine:
                     status_code = code
 
     normalized: Dict[str, Any] = {"format": "text"}
+    level = _extract_log_level(raw_line)
+    if level:
+        normalized["level"] = level
     if source_ip:
         ip_info = validate_ip(source_ip)
         normalized["ip_version"] = ip_info.version
@@ -203,6 +216,12 @@ def parse_log_content(content: str, extension: str) -> tuple[int, list[ParsedLog
                 "format": "csv",
                 "fields": {k: v for k, v in row.items() if k},
             }
+            level_val = _pick_first(row, ("level", "severity", "log_level")) or _extract_log_level(
+                raw_line
+            )
+            if level_val:
+                lvl = level_val.upper()
+                normalized_data["level"] = "WARN" if lvl == "WARNING" else lvl
             if valid_ip:
                 ip_info = validate_ip(valid_ip)
                 normalized_data["ip_version"] = ip_info.version

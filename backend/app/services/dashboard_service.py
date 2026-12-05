@@ -11,12 +11,12 @@ from app.models.log_entry import LogEntry
 from app.models.uploaded_file import UploadedFile
 from app.models.user import User
 from app.schemas.alerts_dashboard import (
-    AlertResponse,
     CategoryCountItem,
     DashboardSummaryResponse,
     TrendPointItem,
 )
-from app.schemas.analysis import AnalysisResponse
+from app.services.alert_service import serialize_alert
+from app.services.upload_service import _build_analysis_response
 
 
 def get_dashboard_summary(db: Session, current_user: User) -> DashboardSummaryResponse:
@@ -53,6 +53,14 @@ def get_dashboard_summary(db: Session, current_user: User) -> DashboardSummaryRe
         ).scalar_one()
         or 0
     )
+    suspicious_entries = (
+        db.execute(
+            select(func.count(func.distinct(Alert.log_entry_id))).where(
+                Alert.user_id == current_user.id, Alert.log_entry_id.is_not(None)
+            )
+        ).scalar_one()
+        or 0
+    )
     open_alerts = (
         db.execute(
             select(func.count(Alert.id)).where(
@@ -71,7 +79,13 @@ def get_dashboard_summary(db: Session, current_user: User) -> DashboardSummaryRe
     for sev, count in sev_rows:
         severity_counts[sev] = count
 
-    status_counts = {"open": 0, "reviewed": 0, "resolved": 0, "false_positive": 0}
+    status_counts = {
+        "open": 0,
+        "investigating": 0,
+        "reviewed": 0,
+        "resolved": 0,
+        "false_positive": 0,
+    }
     status_rows = db.execute(
         select(Alert.status, func.count(Alert.id))
         .where(Alert.user_id == current_user.id)
@@ -90,7 +104,6 @@ def get_dashboard_summary(db: Session, current_user: User) -> DashboardSummaryRe
         CategoryCountItem(category=cat, count=count) for cat, count in cat_rows
     ]
 
-    # Daily trend computed cleanly across dialect-agnostic timestamps
     alert_dates = (
         db.execute(
             select(Alert.created_at)
@@ -119,6 +132,7 @@ def get_dashboard_summary(db: Session, current_user: User) -> DashboardSummaryRe
     recent_alerts_rows = (
         db.execute(
             select(Alert)
+            .options(joinedload(Alert.log_entry))
             .where(Alert.user_id == current_user.id)
             .order_by(Alert.created_at.desc(), Alert.id.desc())
             .limit(5)
@@ -127,17 +141,26 @@ def get_dashboard_summary(db: Session, current_user: User) -> DashboardSummaryRe
         .all()
     )
 
+    serialized_analyses = [_build_analysis_response(db, a) for a in recent_analyses_rows]
+    serialized_alerts = [serialize_alert(a) for a in recent_alerts_rows]
+
     return DashboardSummaryResponse(
         total_uploads=total_uploads,
+        total_files=total_uploads,
         total_analyses=total_analyses,
         completed_analyses=completed_analyses,
         total_log_entries=total_log_entries,
+        total_entries=total_log_entries,
         total_alerts=total_alerts,
+        suspicious_entries=suspicious_entries,
         open_alerts=open_alerts,
         severity_counts=severity_counts,
         status_counts=status_counts,
         category_counts=category_counts,
+        category_distribution=category_counts,
         daily_alert_trend=daily_trend,
-        recent_analyses=[AnalysisResponse.model_validate(a) for a in recent_analyses_rows],
-        recent_alerts=[AlertResponse.model_validate(a) for a in recent_alerts_rows],
+        daily_trend=daily_trend,
+        recent_analyses=serialized_analyses,
+        recent_alerts=serialized_alerts,
+        latest_alerts=serialized_alerts,
     )

@@ -1,4 +1,4 @@
-"""Alerts, investigation notes, and detection rules endpoints."""
+"""Alerts, investigation notes, detection rules, and pipeline explanation endpoints."""
 
 from typing import List, Optional
 
@@ -6,15 +6,17 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.detection_rules.engine import seed_detection_rules
 from app.models.user import User
 from app.schemas.alerts_dashboard import (
-    AlertDetailResponse,
     AlertResponse,
     AlertUpdateRequest,
+    DetectionRuleResponse,
     InvestigationNoteCreateRequest,
     InvestigationNoteResponse,
     PaginatedAlertsResponse,
+    PipelineExplainResponse,
+    RuleTestRequest,
+    RuleTestResponse,
 )
 from app.schemas.common import ErrorResponse, MessageResponse
 from app.services.alert_service import (
@@ -24,6 +26,11 @@ from app.services.alert_service import (
     list_alert_notes,
     list_user_alerts,
     update_alert_status,
+)
+from app.services.rule_explain_service import (
+    explain_detection_pipeline,
+    get_detection_rules_catalog,
+    test_rules_against_text,
 )
 from app.utils.security import get_current_user
 
@@ -41,13 +48,16 @@ def get_alerts(
     category: Optional[str] = Query(default=None),
     status_filter: Optional[str] = Query(default=None, alias="status"),
     source_ip: Optional[str] = Query(default=None),
+    date: Optional[str] = Query(default=None),
     q: Optional[str] = Query(default=None, max_length=200),
+    search: Optional[str] = Query(default=None, max_length=200),
     limit: int = Query(default=25, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> PaginatedAlertsResponse:
     """List and filter alerts owned by the authenticated user."""
+    effective_query = search if search is not None else q
     return list_user_alerts(
         db=db,
         current_user=current_user,
@@ -56,7 +66,8 @@ def get_alerts(
         category=category,
         status_filter=status_filter,
         source_ip=source_ip,
-        q=q,
+        date_str=date,
+        q=effective_query,
         limit=limit,
         offset=offset,
     )
@@ -64,14 +75,14 @@ def get_alerts(
 
 @router.get(
     "/alerts/{alert_id}",
-    response_model=AlertDetailResponse,
+    response_model=AlertResponse,
     responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
 )
 def get_alert(
     alert_id: int,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
-) -> AlertDetailResponse:
+) -> AlertResponse:
     """Retrieve an alert with linked original log entry and investigation notes."""
     return get_alert_detail(db, current_user, alert_id)
 
@@ -87,7 +98,7 @@ def patch_alert_status(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> AlertResponse:
-    """Update alert review status (open, reviewed, resolved, false_positive)."""
+    """Update alert review status (open, investigating, reviewed, resolved, false_positive)."""
     return update_alert_status(db, current_user, alert_id, payload)
 
 
@@ -137,24 +148,36 @@ def remove_note_for_alert(
     return MessageResponse(message="Investigation note deleted.")
 
 
-@router.get("/rules")
+@router.get("/rules", response_model=List[DetectionRuleResponse])
 def list_detection_rules(
     db: Session = Depends(get_db),
     _current_user: User = Depends(get_current_user),
-) -> list[dict[str, object]]:
+) -> List[DetectionRuleResponse]:
     """Return active detection rule definitions from the database."""
-    rules_map = seed_detection_rules(db)
-    db.commit()
-    return [
-        {
-            "id": rule.id,
-            "rule_code": rule.rule_code,
-            "name": rule.name,
-            "category": rule.category,
-            "description": rule.description,
-            "default_severity": rule.default_severity,
-            "is_contextual": rule.is_contextual,
-            "is_active": rule.is_active,
-        }
-        for rule in sorted(rules_map.values(), key=lambda r: r.id)
-    ]
+    return get_detection_rules_catalog(db)
+
+
+@router.post(
+    "/rules/test",
+    response_model=RuleTestResponse,
+    responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+)
+def test_rules(
+    payload: RuleTestRequest,
+    _current_user: User = Depends(get_current_user),
+) -> RuleTestResponse:
+    """Test sample log text against one or all detection rules."""
+    return test_rules_against_text(payload.text, payload.rule_id)
+
+
+@router.post(
+    "/detect/explain",
+    response_model=PipelineExplainResponse,
+    responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+)
+def explain_pipeline(
+    payload: RuleTestRequest,
+    _current_user: User = Depends(get_current_user),
+) -> PipelineExplainResponse:
+    """Run and explain the 6-stage detection pipeline on sample log text."""
+    return explain_detection_pipeline(payload.text, payload.rule_id)

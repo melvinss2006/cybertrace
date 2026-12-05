@@ -1,8 +1,8 @@
 """Pydantic schemas for TOC Automata metadata and simulation."""
 
-from typing import List
+from typing import Any, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_serializer
 
 
 class AutomatonStateSchema(BaseModel):
@@ -15,24 +15,47 @@ class AutomatonStateSchema(BaseModel):
 
 
 class AutomatonTransitionSchema(BaseModel):
-    """Directed transition edge definition."""
+    """Directed transition edge exposing both from/to (frontend) and from_state/to_state."""
 
     from_state: str
     to_state: str
     symbol: str
     is_fallback: bool = False
 
+    @model_serializer
+    def serialize_model(self) -> dict[str, Any]:
+        return {
+            "from": self.from_state,
+            "to": self.to_state,
+            "from_state": self.from_state,
+            "to_state": self.to_state,
+            "symbol": self.symbol,
+            "is_fallback": self.is_fallback,
+        }
+
+
+class AutomatonExampleSchema(BaseModel):
+    """Sample input entry for frontend 'Load example' button."""
+
+    label: str
+    input: str
+
 
 class AutomatonPatternResponse(BaseModel):
     """Metadata describing an educational DFA/NFA pattern."""
 
+    id: str
     pattern_id: str
+    name: str
     pattern_name: str
     automaton_type: str
+    regex: str
     equivalent_regex: str
     description: str
     educational_note: str
     academic_distinction: str
+    alphabet: List[str]
+    input_policy: str
     alphabet_policy: str
     initial_state: str
     accepting_states: List[str]
@@ -40,6 +63,7 @@ class AutomatonPatternResponse(BaseModel):
     transitions: List[AutomatonTransitionSchema]
     sample_positive: List[str]
     sample_negative: List[str]
+    examples: List[AutomatonExampleSchema]
 
 
 class ExecutionTraceStep(BaseModel):
@@ -54,6 +78,7 @@ class ExecutionTraceStep(BaseModel):
     to_states: List[str]
     matched_prefix: str
     is_accepting_after_step: bool
+    explanation: Optional[str] = None
 
 
 class SimulationRequest(BaseModel):

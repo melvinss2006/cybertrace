@@ -160,6 +160,11 @@ class SubstringDFA:
                     "to_states": [f"q{next_idx}"],
                     "matched_prefix": self.target_phrase[:next_idx],
                     "is_accepting_after_step": next_idx == self._length,
+                    "explanation": (
+                        f"Read '{original_ch}' in state q{state_idx}; "
+                        f"transitioned to q{next_idx}"
+                        + (" (accepting)." if next_idx == self._length else ".")
+                    ),
                 }
             )
             state_idx = next_idx

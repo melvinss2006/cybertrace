@@ -92,21 +92,42 @@ _PATTERNS: dict[str, AutomatonModel] = {
 
 def serialize_pattern_metadata(automaton: AutomatonModel) -> dict[str, Any]:
     """Serialize an automaton's graph structure and educational metadata."""
+    examples = [
+        {"label": f"Match example {i + 1}", "input": sample}
+        for i, sample in enumerate(automaton.sample_positive)
+    ] + [
+        {"label": f"Non-match example {i + 1}", "input": sample}
+        for i, sample in enumerate(automaton.sample_negative)
+    ]
+    transitions = [
+        {
+            **t,
+            "from": t["from_state"],
+            "to": t["to_state"],
+        }
+        for t in automaton.transitions_metadata()
+    ]
     return {
+        "id": automaton.pattern_id,
         "pattern_id": automaton.pattern_id,
+        "name": automaton.name,
         "pattern_name": automaton.name,
         "automaton_type": automaton.automaton_type,
+        "regex": automaton.equivalent_regex,
         "equivalent_regex": automaton.equivalent_regex,
         "description": automaton.description,
         "educational_note": automaton.educational_note,
         "academic_distinction": ACADEMIC_DISTINCTION,
+        "alphabet": automaton.alphabet,
+        "input_policy": automaton.alphabet_policy,
         "alphabet_policy": automaton.alphabet_policy,
         "initial_state": automaton.initial_state,
         "accepting_states": automaton.accepting_states,
         "states": automaton.states_metadata(),
-        "transitions": automaton.transitions_metadata(),
+        "transitions": transitions,
         "sample_positive": automaton.sample_positive,
         "sample_negative": automaton.sample_negative,
+        "examples": examples,
     }
 
 

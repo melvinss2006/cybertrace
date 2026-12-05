@@ -2,7 +2,8 @@
 
 import hashlib
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import date as DateType
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 from uuid import uuid4
@@ -14,15 +15,17 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.config import get_settings
 from app.detection_rules.engine import run_detection_on_entries
+from app.detection_rules.rules import SINGLE_LINE_REGEX_RULES
 from app.models.alert import Alert
 from app.models.analysis import Analysis
 from app.models.log_entry import LogEntry
 from app.models.uploaded_file import UploadedFile
 from app.models.user import User
 from app.schemas.analysis import (
-    AnalysisDetailResponse,
     AnalysisResponse,
+    LogAlertRef,
     LogEntryResponse,
+    LogMatchSpan,
     PaginatedAnalysesResponse,
     PaginatedLogEntriesResponse,
     UploadAnalysisResponse,
@@ -36,7 +39,6 @@ def _sanitize_original_filename(filename: Optional[str]) -> str:
     """Strip any directory components from a client-supplied filename."""
     if not filename:
         return "upload.log"
-    # Guard against both Windows and POSIX path separators
     cleaned = filename.replace("\\", "/").split("/")[-1].strip()
     return cleaned[:255] or "upload.log"
 
@@ -53,6 +55,53 @@ def _resolve_safe_storage_path(upload_root: Path, stored_filename: str) -> Path:
             message="Resolved upload path is outside the allowed storage directory.",
         )
     return target
+
+
+def _build_analysis_response(db: Session, analysis: Analysis) -> AnalysisResponse:
+    """Serialize an Analysis ORM row with frontend-compatible progress & counts."""
+    sev_rows = db.execute(
+        select(Alert.severity, func.count(Alert.id))
+        .where(Alert.analysis_id == analysis.id)
+        .group_by(Alert.severity)
+    ).all()
+    cat_rows = db.execute(
+        select(Alert.category, func.count(Alert.id))
+        .where(Alert.analysis_id == analysis.id)
+        .group_by(Alert.category)
+    ).all()
+    suspicious_entries_count = (
+        db.execute(
+            select(func.count(func.distinct(Alert.log_entry_id))).where(
+                Alert.analysis_id == analysis.id, Alert.log_entry_id.is_not(None)
+            )
+        ).scalar_one()
+        or 0
+    )
+
+    severity_counts = {"critical": 0, "high": 0, "medium": 0, "low": 0}
+    for sev, count in sev_rows:
+        severity_counts[sev] = count
+    category_counts = {cat: count for cat, count in cat_rows}
+
+    filename = (
+        analysis.uploaded_file.original_filename
+        if analysis.uploaded_file is not None
+        else f"analysis-{analysis.id}"
+    )
+    progress = 100 if analysis.status in {"completed", "failed"} else 50
+    suspicious_count = max(suspicious_entries_count, analysis.alert_count)
+
+    dto = AnalysisResponse.model_validate(analysis)
+    dto.file_id = analysis.uploaded_file_id
+    dto.filename = filename
+    dto.progress = progress
+    dto.total_entries = analysis.parsed_lines
+    dto.processed_entries = analysis.parsed_lines
+    dto.suspicious_count = suspicious_count
+    dto.severity_counts = severity_counts
+    dto.category_counts = category_counts
+    dto.error = analysis.error_message
+    return dto
 
 
 async def process_uploaded_file(
@@ -74,7 +123,6 @@ async def process_uploaded_file(
             message=f"Unsupported file type '{extension or 'none'}'. Allowed: {allowed_display}.",
         )
 
-    # Read up to max_upload_size_bytes + 1 to detect oversized files cleanly
     raw_bytes = await upload.read(settings.max_upload_size_bytes + 1)
     if len(raw_bytes) == 0:
         raise AppError(
@@ -197,11 +245,49 @@ async def process_uploaded_file(
     db.refresh(analysis)
 
     severity_counts = dict(Counter(alert.severity for alert in alerts))
+    analysis_dto = _build_analysis_response(db, analysis)
     return UploadAnalysisResponse(
+        id=uploaded_record.id,
+        filename=uploaded_record.original_filename,
+        size=uploaded_record.file_size_bytes,
         uploaded_file=UploadedFileResponse.model_validate(uploaded_record),
-        analysis=AnalysisResponse.model_validate(analysis),
+        analysis=analysis_dto,
         severity_counts=severity_counts,
     )
+
+
+def start_or_get_analysis_for_file(
+    db: Session, current_user: User, file_id: int
+) -> AnalysisResponse:
+    """Return the analysis for an owned uploaded file (for POST /analyses)."""
+    uploaded = db.execute(
+        select(UploadedFile).where(
+            UploadedFile.id == file_id, UploadedFile.user_id == current_user.id
+        )
+    ).scalar_one_or_none()
+    if uploaded is None:
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="uploaded_file_not_found",
+            message="Uploaded file not found.",
+        )
+
+    analysis = db.execute(
+        select(Analysis)
+        .options(joinedload(Analysis.uploaded_file))
+        .where(
+            Analysis.uploaded_file_id == uploaded.id,
+            Analysis.user_id == current_user.id,
+        )
+        .order_by(Analysis.id.desc())
+    ).scalar_one_or_none()
+    if analysis is None:
+        raise AppError(
+            status_code=status.HTTP_404_NOT_FOUND,
+            code="analysis_not_found",
+            message="Analysis not found for this uploaded file.",
+        )
+    return _build_analysis_response(db, analysis)
 
 
 def get_owned_analysis(db: Session, current_user: User, analysis_id: int) -> Analysis:
@@ -246,30 +332,69 @@ def list_user_analyses(
         total=total,
         limit=limit,
         offset=offset,
-        items=[AnalysisResponse.model_validate(row) for row in rows],
+        items=[_build_analysis_response(db, row) for row in rows],
     )
 
 
 def get_analysis_detail(
     db: Session, current_user: User, analysis_id: int
-) -> AnalysisDetailResponse:
+) -> AnalysisResponse:
     """Return analysis metadata along with persisted severity and category breakdowns."""
     analysis = get_owned_analysis(db, current_user, analysis_id)
-    sev_rows = db.execute(
-        select(Alert.severity, func.count(Alert.id))
-        .where(Alert.analysis_id == analysis.id, Alert.user_id == current_user.id)
-        .group_by(Alert.severity)
-    ).all()
-    cat_rows = db.execute(
-        select(Alert.category, func.count(Alert.id))
-        .where(Alert.analysis_id == analysis.id, Alert.user_id == current_user.id)
-        .group_by(Alert.category)
-    ).all()
+    return _build_analysis_response(db, analysis)
 
-    return AnalysisDetailResponse(
-        analysis=AnalysisResponse.model_validate(analysis),
-        severity_counts={sev: count for sev, count in sev_rows},
-        category_counts={cat: count for cat, count in cat_rows},
+
+def _compute_line_matches(raw_line: str) -> list[LogMatchSpan]:
+    """Compute character match spans on raw_line for highlighting in LogExplorer."""
+    spans: list[LogMatchSpan] = []
+    for rule_def in SINGLE_LINE_REGEX_RULES:
+        if rule_def.compiled_regex is None:
+            continue
+        match = rule_def.compiled_regex.search(raw_line)
+        if match:
+            spans.append(
+                LogMatchSpan(start=match.start(), end=match.end(), rule_id=rule_def.rule_code)
+            )
+    return spans
+
+
+def serialize_log_entry(row: LogEntry) -> LogEntryResponse:
+    """Convert a LogEntry ORM row to a dual-compatible LogEntryResponse DTO."""
+    level = (
+        str(row.normalized_data.get("level"))
+        if isinstance(row.normalized_data, dict) and row.normalized_data.get("level")
+        else None
+    )
+    suspicious = len(row.alerts) > 0
+    return LogEntryResponse(
+        id=row.id,
+        analysis_id=row.analysis_id,
+        line_number=row.line_number,
+        raw_line=row.raw_line,
+        raw=row.raw_line,
+        parsed_timestamp=row.parsed_timestamp,
+        timestamp=row.parsed_timestamp or row.created_at,
+        level=level,
+        source_ip=row.source_ip,
+        ip=row.source_ip,
+        username=row.username,
+        event_type=row.event_type,
+        http_method=row.http_method,
+        request_path=row.request_path,
+        status_code=row.status_code,
+        normalized_data=row.normalized_data,
+        suspicious=suspicious,
+        matches=_compute_line_matches(row.raw_line) if suspicious else [],
+        alerts=[
+            LogAlertRef(
+                id=alert.id,
+                severity=alert.severity,
+                rule_name=alert.title,
+                category=alert.category,
+            )
+            for alert in row.alerts
+        ],
+        alert_ids=[alert.id for alert in row.alerts],
     )
 
 
@@ -280,6 +405,8 @@ def query_user_log_entries(
     q: Optional[str] = None,
     source_ip: Optional[str] = None,
     event_type: Optional[str] = None,
+    level: Optional[str] = None,
+    date_str: Optional[str] = None,
     has_alerts: Optional[bool] = None,
     limit: int = 50,
     offset: int = 0,
@@ -297,6 +424,21 @@ def query_user_log_entries(
         conditions.append(LogEntry.source_ip == source_ip.strip())
     if event_type:
         conditions.append(LogEntry.event_type == event_type.strip())
+    if level:
+        conditions.append(LogEntry.raw_line.ilike(f"%{level.strip()}%"))
+    if date_str:
+        try:
+            day = DateType.fromisoformat(date_str.strip())
+            start_dt = datetime.combine(day, time.min, tzinfo=timezone.utc)
+            end_dt = start_dt + timedelta(days=1)
+            conditions.append(
+                func.coalesce(LogEntry.parsed_timestamp, LogEntry.created_at) >= start_dt
+            )
+            conditions.append(
+                func.coalesce(LogEntry.parsed_timestamp, LogEntry.created_at) < end_dt
+            )
+        except ValueError:
+            pass
     if has_alerts is True:
         conditions.append(LogEntry.alerts.any())
     elif has_alerts is False:
@@ -317,12 +459,7 @@ def query_user_log_entries(
         .all()
     )
 
-    items = []
-    for row in rows:
-        dto = LogEntryResponse.model_validate(row)
-        dto.alert_ids = [alert.id for alert in row.alerts]
-        items.append(dto)
-
+    items = [serialize_log_entry(row) for row in rows]
     return PaginatedLogEntriesResponse(
         total=total,
         limit=limit,

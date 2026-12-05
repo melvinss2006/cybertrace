@@ -10,7 +10,9 @@ class UserRegisterRequest(BaseModel):
     """Request payload for creating a new CyberTrace user account."""
 
     email: EmailStr
-    username: str = Field(..., min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9_.-]+$")
+    username: Optional[str] = Field(
+        default=None, min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9_.-]+$"
+    )
     full_name: Optional[str] = Field(default=None, max_length=150)
     password: str = Field(..., min_length=8, max_length=72)
 
@@ -22,9 +24,12 @@ class UserRegisterRequest(BaseModel):
 
     @field_validator("username")
     @classmethod
-    def normalize_username(cls, value: str) -> str:
-        """Strip whitespace from username."""
-        return value.strip()
+    def normalize_username(cls, value: Optional[str]) -> Optional[str]:
+        """Strip whitespace from username if provided."""
+        if value is None:
+            return None
+        stripped = value.strip()
+        return stripped or None
 
     @field_validator("full_name")
     @classmethod

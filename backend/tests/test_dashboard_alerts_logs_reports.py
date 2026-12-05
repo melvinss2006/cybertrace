@@ -85,7 +85,9 @@ def test_alerts_filter_review_notes_explorer_and_ownership(client: TestClient) -
 
     detail_resp = client.get(f"/api/v1/alerts/{alert_id}", headers=headers_a)
     assert detail_resp.status_code == 200
-    assert detail_resp.json()["log_entry"]["line_number"] == 5
+    assert detail_resp.json()["line_number"] == 5
+    assert detail_resp.json()["log_entry_detail"]["line_number"] == 5
+    assert isinstance(detail_resp.json()["log_entry"], str)
     assert len(detail_resp.json()["notes"]) == 1
 
     # Global log explorer search

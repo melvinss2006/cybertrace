@@ -1,6 +1,7 @@
 """Alert querying, review status updates, and investigation notes logic."""
 
-from datetime import datetime, timezone
+from datetime import date as DateType
+from datetime import datetime, time, timedelta, timezone
 from typing import Optional
 
 from fastapi import status
@@ -11,24 +12,93 @@ from app.models.alert import Alert
 from app.models.investigation_note import InvestigationNote
 from app.models.user import User
 from app.schemas.alerts_dashboard import (
-    AlertDetailResponse,
     AlertResponse,
     AlertUpdateRequest,
     InvestigationNoteCreateRequest,
     InvestigationNoteResponse,
     PaginatedAlertsResponse,
 )
-from app.schemas.analysis import LogEntryResponse
+from app.services.upload_service import serialize_log_entry
 from app.utils.errors import AppError
+
+
+def serialize_note(note: InvestigationNote) -> InvestigationNoteResponse:
+    """Serialize InvestigationNote ORM object with frontend-compatible fields."""
+    author_name = note.author.username if note.author is not None else None
+    return InvestigationNoteResponse(
+        id=note.id,
+        alert_id=note.alert_id,
+        user_id=note.user_id,
+        content=note.content,
+        note=note.content,
+        author=author_name,
+        created_at=note.created_at,
+        updated_at=note.updated_at,
+    )
+
+
+def serialize_alert(
+    alert: Alert,
+    include_notes: bool = False,
+    include_log_detail: bool = False,
+) -> AlertResponse:
+    """Serialize Alert ORM object matching both backend and frontend contracts."""
+    ts = (
+        alert.log_entry.parsed_timestamp
+        if alert.log_entry is not None and alert.log_entry.parsed_timestamp is not None
+        else alert.created_at
+    )
+    notes_list = (
+        [serialize_note(n) for n in sorted(alert.notes, key=lambda n: (n.created_at, n.id))]
+        if include_notes
+        else []
+    )
+    log_detail = (
+        serialize_log_entry(alert.log_entry)
+        if include_log_detail and alert.log_entry is not None
+        else None
+    )
+    return AlertResponse(
+        id=alert.id,
+        analysis_id=alert.analysis_id,
+        log_entry_id=alert.log_entry_id,
+        rule_id=alert.rule_code,
+        rule_name=alert.title,
+        rule_code=alert.rule_code,
+        title=alert.title,
+        category=alert.category,
+        severity=alert.severity,
+        confidence=alert.confidence,
+        status=alert.status,
+        source_ip=alert.source_ip,
+        log_entry=alert.matched_line,
+        matched_line=alert.matched_line,
+        line_number=alert.line_number,
+        explanation=alert.explanation,
+        timestamp=ts,
+        reviewed_by=alert.reviewed_by,
+        reviewed_at=alert.reviewed_at,
+        created_at=alert.created_at,
+        updated_at=alert.updated_at,
+        notes=notes_list,
+        log_entry_detail=log_detail,
+    )
 
 
 def get_owned_alert(db: Session, current_user: User, alert_id: int) -> Alert:
     """Retrieve an Alert strictly owned by current_user or raise 404."""
-    alert = db.execute(
-        select(Alert)
-        .options(joinedload(Alert.log_entry), joinedload(Alert.notes))
-        .where(Alert.id == alert_id, Alert.user_id == current_user.id)
-    ).unique().scalar_one_or_none()
+    alert = (
+        db.execute(
+            select(Alert)
+            .options(
+                joinedload(Alert.log_entry),
+                joinedload(Alert.notes).joinedload(InvestigationNote.author),
+            )
+            .where(Alert.id == alert_id, Alert.user_id == current_user.id)
+        )
+        .unique()
+        .scalar_one_or_none()
+    )
     if alert is None:
         raise AppError(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -46,6 +116,7 @@ def list_user_alerts(
     category: Optional[str] = None,
     status_filter: Optional[str] = None,
     source_ip: Optional[str] = None,
+    date_str: Optional[str] = None,
     q: Optional[str] = None,
     limit: int = 25,
     offset: int = 0,
@@ -62,6 +133,15 @@ def list_user_alerts(
         conditions.append(Alert.status == status_filter.strip().lower())
     if source_ip:
         conditions.append(Alert.source_ip == source_ip.strip())
+    if date_str:
+        try:
+            day = DateType.fromisoformat(date_str.strip())
+            start_dt = datetime.combine(day, time.min, tzinfo=timezone.utc)
+            end_dt = start_dt + timedelta(days=1)
+            conditions.append(Alert.created_at >= start_dt)
+            conditions.append(Alert.created_at < end_dt)
+        except ValueError:
+            pass
     if q:
         pattern = f"%{q.strip()}%"
         conditions.append(
@@ -70,6 +150,7 @@ def list_user_alerts(
                 Alert.rule_code.ilike(pattern),
                 Alert.matched_line.ilike(pattern),
                 Alert.explanation.ilike(pattern),
+                Alert.source_ip.ilike(pattern),
             )
         )
 
@@ -77,6 +158,7 @@ def list_user_alerts(
     rows = (
         db.execute(
             select(Alert)
+            .options(joinedload(Alert.log_entry))
             .where(*conditions)
             .order_by(Alert.created_at.desc(), Alert.id.desc())
             .limit(limit)
@@ -90,26 +172,16 @@ def list_user_alerts(
         total=total,
         limit=limit,
         offset=offset,
-        items=[AlertResponse.model_validate(row) for row in rows],
+        items=[serialize_alert(row) for row in rows],
     )
 
 
 def get_alert_detail(
     db: Session, current_user: User, alert_id: int
-) -> AlertDetailResponse:
+) -> AlertResponse:
     """Return full alert details including linked log entry and notes."""
     alert = get_owned_alert(db, current_user, alert_id)
-    notes_sorted = sorted(alert.notes, key=lambda n: (n.created_at, n.id))
-    log_dto = (
-        LogEntryResponse.model_validate(alert.log_entry) if alert.log_entry is not None else None
-    )
-    if log_dto is not None:
-        log_dto.alert_ids = [alert.id]
-    return AlertDetailResponse(
-        alert=AlertResponse.model_validate(alert),
-        log_entry=log_dto,
-        notes=[InvestigationNoteResponse.model_validate(n) for n in notes_sorted],
-    )
+    return serialize_alert(alert, include_notes=True, include_log_detail=True)
 
 
 def update_alert_status(
@@ -125,7 +197,7 @@ def update_alert_status(
     alert.reviewed_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(alert)
-    return AlertResponse.model_validate(alert)
+    return serialize_alert(alert, include_notes=True)
 
 
 def list_alert_notes(
@@ -134,7 +206,7 @@ def list_alert_notes(
     """Return ordered investigation notes for an owned alert."""
     alert = get_owned_alert(db, current_user, alert_id)
     notes_sorted = sorted(alert.notes, key=lambda n: (n.created_at, n.id))
-    return [InvestigationNoteResponse.model_validate(n) for n in notes_sorted]
+    return [serialize_note(n) for n in notes_sorted]
 
 
 def create_investigation_note(
@@ -148,12 +220,13 @@ def create_investigation_note(
     note = InvestigationNote(
         user_id=current_user.id,
         alert_id=alert.id,
-        content=payload.content.strip(),
+        content=payload.resolved_text,
     )
     db.add(note)
     db.commit()
     db.refresh(note)
-    return InvestigationNoteResponse.model_validate(note)
+    note.author = current_user
+    return serialize_note(note)
 
 
 def delete_investigation_note(

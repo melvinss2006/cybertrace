@@ -41,11 +41,12 @@ def error_json_response(
     return JSONResponse(
         status_code=status_code,
         content={
+            "detail": message,
             "error": {
                 "code": code,
                 "message": message,
                 "details": details,
-            }
+            },
         },
         headers=headers,
     )

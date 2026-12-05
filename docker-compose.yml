@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: cybertrace-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: cybertrace
+      POSTGRES_PASSWORD: cybertrace_local_dev_password
+      POSTGRES_DB: cybertrace_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - cybertrace_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cybertrace -d cybertrace_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  cybertrace_pgdata:

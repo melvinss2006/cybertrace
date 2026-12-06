@@ -17,21 +17,23 @@ export function useSimulation() {
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [speed, setSpeed] = useState(900);
+  const [speed, setSpeed] = useState(450);
 
   const trace: TraceStep[] = result?.execution_trace ?? [];
   const last = trace.length - 1;
   const finished = result !== null && stepIndex >= last;
 
-  // Visual replay timer: it only paces the display of steps the backend already returned.
+  // Visual replay timer: paces display of steps returned by the backend
   useEffect(() => {
     if (!playing || !result) return;
     if (stepIndex >= last) {
       setPlaying(false);
       return;
     }
-    const t = setTimeout(() => setStepIndex((i) => Math.min(i + 1, last)), speed);
-    return () => clearTimeout(t);
+    const timer = window.setTimeout(() => {
+      setStepIndex((i) => Math.min(i + 1, last));
+    }, speed);
+    return () => window.clearTimeout(timer);
   }, [playing, stepIndex, result, last, speed]);
 
   const simulate = useCallback(async (patternId: string, input: string) => {
@@ -65,10 +67,15 @@ export function useSimulation() {
     if (!r) return;
     if (r.execution_trace.length === 0) {
       setStepIndex(-1);
+      setPlaying(false);
       return;
     }
-    setStepIndex((cur) => (cur >= r.execution_trace.length - 1 ? -1 : cur));
-    setPlaying(true);
+    // Start immediately on step 0 when starting fresh or replaying from end
+    setStepIndex((cur) => {
+      if (cur < 0 || cur >= r.execution_trace.length - 1) return 0;
+      return cur;
+    });
+    setPlaying(r.execution_trace.length > 1);
   };
 
   const step = async (patternId: string, input: string) => {

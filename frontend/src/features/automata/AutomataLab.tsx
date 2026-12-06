@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Pause, Play, RotateCcw, StepForward, Wand2 } from "lucide-react";
+import { CheckCircle2, Pause, Play, RotateCcw, StepForward, X, XCircle } from "lucide-react";
 import { automataApi } from "../../api/services";
 import { useAsync } from "../../hooks/useAsync";
 import { useSimulation } from "./useSimulation";
@@ -14,36 +14,43 @@ export interface AutomatonRequest {
   showFullTrace: boolean;
 }
 
-function TransitionTable({ def, currentState }: { def: AutomatonDefinition; currentState: string | null }) {
+function TransitionTable({
+  def,
+  currentState,
+}: {
+  def: AutomatonDefinition;
+  currentState: string | null;
+}) {
   const symbols = useMemo(() => Array.from(new Set(def.transitions.map((t) => t.symbol))), [def]);
   const lookup = useMemo(() => {
     const m = new Map<string, string>();
     def.transitions.forEach((t) => m.set(`${t.from}\u0000${t.symbol}`, t.to));
     return m;
   }, [def]);
+
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left font-mono text-xs">
-        <thead className="text-slate-500">
+        <thead className="border-b border-border text-fg-muted">
           <tr>
-            <th className="px-2 py-1.5">δ</th>
+            <th className="px-2.5 py-2">δ</th>
             {symbols.map((s) => (
-              <th key={s} className="px-2 py-1.5 text-slate-300">
+              <th key={s} className="whitespace-nowrap px-2.5 py-2 text-fg-secondary">
                 {s}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-ink-600">
+        <tbody className="divide-y divide-border/60">
           {def.states.map((st) => (
-            <tr key={st.id} className={st.id === currentState ? "bg-accent/10" : ""}>
-              <td className="whitespace-nowrap px-2 py-1.5 text-slate-200">
+            <tr key={st.id} className={st.id === currentState ? "bg-accent-tint" : ""}>
+              <td className="whitespace-nowrap px-2.5 py-2 font-medium text-fg">
                 {st.id === def.initial_state ? "→ " : ""}
                 {def.accepting_states.includes(st.id) ? "* " : ""}
-                {st.label ?? st.id}
+                {st.id}
               </td>
               {symbols.map((s) => (
-                <td key={s} className="px-2 py-1.5 text-slate-400">
+                <td key={s} className="px-2.5 py-2 text-fg-muted">
                   {lookup.get(`${st.id}\u0000${s}`) ?? "—"}
                 </td>
               ))}
@@ -51,7 +58,7 @@ function TransitionTable({ def, currentState }: { def: AutomatonDefinition; curr
           ))}
         </tbody>
       </table>
-      <p className="mt-2 text-[11px] text-slate-500">→ initial state · * accepting state</p>
+      <p className="mt-2.5 text-[11px] text-fg-muted">→ initial state · * accepting state</p>
     </div>
   );
 }
@@ -60,8 +67,8 @@ export default function AutomataLab({ request }: { request: AutomatonRequest | n
   const patterns = useAsync(() => automataApi.patterns(), []);
   const [patternId, setPatternId] = useState("");
   const [input, setInput] = useState("");
-  const [exampleIdx, setExampleIdx] = useState(0);
   const [onlyTrace, setOnlyTrace] = useState(false);
+  const [showFallback, setShowFallback] = useState(false);
   const sim = useSimulation();
 
   const defState = useAsync<AutomatonDefinition | null>(
@@ -69,12 +76,16 @@ export default function AutomataLab({ request }: { request: AutomatonRequest | n
     [patternId]
   );
 
-  // Pick the first pattern automatically once the list arrives.
+  // Pick the first pattern automatically once the list arrives
   useEffect(() => {
-    if (!patternId && patterns.data && patterns.data.length > 0) setPatternId(patterns.data[0].id);
+    if (!patternId && patterns.data && patterns.data.length > 0) {
+      setPatternId(patterns.data[0].id);
+      if (!input) setInput("failed login");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [patterns.data, patternId]);
 
-  // "Explain with TOC": a request from an alert pre-selects the pattern + input and loads the trace.
+  // "Explain with TOC" from an alert pre-selects pattern + input and loads backend trace
   useEffect(() => {
     if (!request) return;
     setPatternId(request.patternId);
@@ -104,17 +115,10 @@ export default function AutomataLab({ request }: { request: AutomatonRequest | n
     ? { from: sim.currentStep.from_state, to: sim.currentStep.to_state }
     : null;
 
-  const inputChanged = sim.loadedKey !== null && sim.loadedKey !== `${patternId}\u0000${input}`;
+  const inputChanged =
+    sim.loadedKey !== null && sim.loadedKey !== `${patternId}\u0000${input}`;
 
-  function loadExample() {
-    if (examples.length === 0) return;
-    const ex = examples[exampleIdx % examples.length];
-    setInput(ex.input);
-    setExampleIdx((i) => i + 1);
-    sim.clear();
-  }
-
-  if (patterns.loading) return <Spinner label="Loading automata…" />;
+  if (patterns.loading) return <Spinner label="Loading finite automata…" />;
   if (patterns.error) return <ErrorState message={patterns.error} onRetry={patterns.reload} />;
   if (!patterns.data || patterns.data.length === 0)
     return (
@@ -125,11 +129,31 @@ export default function AutomataLab({ request }: { request: AutomatonRequest | n
     );
 
   return (
-    <div className="space-y-4">
-      <Card className="p-4">
-        <div className="grid gap-3 md:grid-cols-3">
+    <div className="space-y-5">
+      {/* Sample String Tester & Simulation Controls */}
+      <Card className="p-6">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
           <div>
-            <label className="mb-1 block text-xs text-slate-500" htmlFor="pattern">
+            <h2 className="font-display text-xl font-bold text-fg">
+              Finite Automaton (DFA) Simulator
+            </h2>
+            <p className="mt-1 text-sm text-fg-muted">
+              Select a CyberTrace pattern, test preset or custom log strings, and step through backend-computed state transitions.
+            </p>
+          </div>
+          {definition?.automaton_type && (
+            <span className="rounded-full border border-accent/40 bg-accent-tint px-3 py-1 font-mono text-xs font-semibold text-accent">
+              {definition.automaton_type}
+            </span>
+          )}
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-3">
+          <div>
+            <label
+              className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-fg-muted"
+              htmlFor="pattern"
+            >
               Automaton pattern
             </label>
             <select
@@ -138,7 +162,6 @@ export default function AutomataLab({ request }: { request: AutomatonRequest | n
               value={patternId}
               onChange={(e) => {
                 setPatternId(e.target.value);
-                setExampleIdx(0);
                 sim.clear();
               }}
             >
@@ -150,200 +173,323 @@ export default function AutomataLab({ request }: { request: AutomatonRequest | n
             </select>
           </div>
           <div className="md:col-span-2">
-            <label className="mb-1 block text-xs text-slate-500" htmlFor="sim-input">
-              Input text
+            <label
+              className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-fg-muted"
+              htmlFor="sim-input"
+            >
+              Your input string (type anything &amp; press Enter or Auto-Play)
             </label>
-            <input
-              id="sim-input"
-              className={inputCls + " font-mono"}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder="Type a log message…"
-            />
+            <div className="relative">
+              <input
+                id="sim-input"
+                className={inputCls + " pr-9 font-mono"}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !sim.loading && patternId) {
+                    e.preventDefault();
+                    sim.run(patternId, input);
+                  }
+                }}
+                placeholder="Type any string, e.g. failed login, hello world, ../secret…"
+              />
+              {input.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInput("");
+                    sim.clear();
+                  }}
+                  aria-label="Clear input string"
+                  title="Clear input string"
+                  className="absolute inset-y-0 right-0 px-2.5 text-fg-muted transition-colors hover:text-fg"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
-        {pattern?.description && <p className="mt-3 text-sm text-slate-400">{pattern.description}</p>}
-        {definition?.input_policy && (
-          <p className="mt-1 text-xs text-slate-500">
-            <span className="text-slate-400">Input policy:</span> {definition.input_policy}
-          </p>
+
+        {/* Preset quick-test buttons */}
+        {examples.length > 0 && (
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
+              Quick tests:
+            </span>
+            {examples.map((ex, i) => {
+              const isNonMatch = (ex.label ?? "").toLowerCase().includes("non-match");
+              return (
+                <button
+                  key={`${ex.label}-${i}`}
+                  type="button"
+                  onClick={() => {
+                    setInput(ex.input);
+                    sim.run(patternId, ex.input);
+                  }}
+                  className={cx(
+                    "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                    input === ex.input
+                      ? "border-accent bg-accent-tint text-accent"
+                      : "border-border bg-muted text-fg-secondary hover:border-accent/40 hover:text-fg"
+                  )}
+                  title={ex.input || "(empty string)"}
+                >
+                  {isNonMatch ? "Normal: " : "Suspicious: "}
+                  <span className="font-mono">
+                    {ex.input ? (ex.input.length > 26 ? ex.input.slice(0, 26) + "…" : ex.input) : '""'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         )}
 
-        <div className="mt-4 flex flex-wrap items-center gap-2">
+        {pattern?.description && (
+          <p className="mt-3 text-sm text-fg-secondary">{pattern.description}</p>
+        )}
+
+        {/* Controls */}
+        <div className="mt-5 flex flex-wrap items-center gap-2.5 border-t border-border/70 pt-4">
           <Button
-            onClick={loadExample}
-            disabled={examples.length === 0}
-            title={examples.length === 0 ? "The backend provided no examples for this pattern" : "Load an example"}
+            variant="primary"
+            onClick={() => sim.run(patternId, input)}
+            disabled={sim.loading || !patternId}
           >
-            <Wand2 className="h-4 w-4" /> Load example
+            <Play className="h-4 w-4" /> Auto-Play
           </Button>
-          <Button variant="primary" onClick={() => sim.run(patternId, input)} disabled={sim.loading || !patternId}>
-            <Play className="h-4 w-4" /> Run
-          </Button>
-          <Button onClick={() => sim.step(patternId, input)} disabled={sim.loading || !patternId}>
-            <StepForward className="h-4 w-4" /> Step
+          <Button
+            onClick={() => sim.step(patternId, input)}
+            disabled={sim.loading || !patternId}
+          >
+            <StepForward className="h-4 w-4" /> Step Forward
           </Button>
           {sim.playing ? (
             <Button onClick={sim.pause}>
               <Pause className="h-4 w-4" /> Pause
             </Button>
           ) : (
-            <Button onClick={sim.resume} disabled={!sim.result || sim.finished || sim.stepIndex < 0}>
+            <Button
+              onClick={sim.resume}
+              disabled={!sim.result || sim.finished || sim.stepIndex < 0}
+            >
               <Play className="h-4 w-4" /> Resume
             </Button>
           )}
           <Button onClick={sim.reset} disabled={!sim.result}>
             <RotateCcw className="h-4 w-4" /> Reset
           </Button>
-          <label className="ml-auto flex items-center gap-2 text-xs text-slate-400">
+
+          <label className="ml-auto flex items-center gap-2 text-xs text-fg-muted">
             Speed
             <select
-              className={inputCls + " !w-auto !py-1"}
+              className={inputCls + " !w-auto !py-1.5"}
               value={sim.speed}
               onChange={(e) => sim.setSpeed(Number(e.target.value))}
             >
-              <option value={1600}>Slow</option>
-              <option value={900}>Normal</option>
-              <option value={350}>Fast</option>
+              <option value={1000}>Slow</option>
+              <option value={450}>Normal</option>
+              <option value={180}>Fast</option>
             </select>
           </label>
         </div>
-        {sim.loading && <p className="mt-2 text-xs text-slate-400">Asking the backend to execute the automaton…</p>}
+
+        {sim.loading && (
+          <p className="mt-2.5 text-xs text-fg-muted">
+            Running deterministic simulation on backend…
+          </p>
+        )}
         {sim.error && (
           <div className="mt-3">
             <InlineError message={sim.error} />
           </div>
         )}
         {inputChanged && (
-          <p className="mt-2 text-xs text-amber-300">
-            The input or pattern changed. Press Run or Step to execute it on the backend.
+          <p className="mt-2.5 text-xs font-medium text-amber-600 dark:text-amber-300">
+            Input changed — press Auto-Play or Step Forward to execute on the backend.
           </p>
         )}
       </Card>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="p-4 lg:col-span-2">
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-slate-100">
-              State diagram {definition?.automaton_type ? `(${definition.automaton_type})` : ""}
+      {/* Spacious Full-Width State Diagram + Live Execution Readout */}
+      <Card className="p-5">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="font-display text-lg font-semibold text-fg">
+              State Diagram
             </h3>
-            <label className="flex items-center gap-2 text-xs text-slate-400">
-              <input type="checkbox" className="accent-cyan-400" checked={onlyTrace} onChange={(e) => setOnlyTrace(e.target.checked)} />
-              Only transitions followed
+            <p className="text-xs text-fg-muted">
+              Entry arrow marks the initial state · Double ring marks the accepting state · Drag nodes or use +/- controls to zoom.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-4 text-xs text-fg-muted">
+            <label className="flex cursor-pointer items-center gap-1.5">
+              <input
+                type="checkbox"
+                className="accent-violet-500"
+                checked={showFallback}
+                onChange={(e) => setShowFallback(e.target.checked)}
+              />
+              Show reset edges
+            </label>
+            <label className="flex cursor-pointer items-center gap-1.5">
+              <input
+                type="checkbox"
+                className="accent-violet-500"
+                checked={onlyTrace}
+                onChange={(e) => setOnlyTrace(e.target.checked)}
+              />
+              Only traversed path
             </label>
           </div>
-          {defState.loading && !definition && <Spinner label="Loading automaton definition…" />}
-          {defState.error && !definition && <ErrorState message={defState.error} onRetry={defState.reload} />}
-          {definition && (
-            <AutomatonGraph
-              definition={definition}
-              currentState={sim.currentState ?? definition.initial_state}
-              activeTransition={activeTransition}
-              visited={visited}
-              accepted={sim.finished && sim.result?.accepted === true}
-              onlyTrace={onlyTrace}
-            />
-          )}
-        </Card>
-
-        <div className="space-y-4">
-          <Card className="p-4">
-            <h3 className="mb-3 text-sm font-semibold text-slate-100">Status</h3>
-            <dl className="space-y-2 text-sm">
-              <div className="flex justify-between">
-                <dt className="text-slate-500">Current state</dt>
-                <dd className="font-mono text-accent">{sim.currentState ?? definition?.initial_state ?? "—"}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-slate-500">Symbol being processed</dt>
-                <dd className="font-mono text-slate-100">{sim.currentStep ? `'${sim.currentStep.symbol}'` : "—"}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-slate-500">Step</dt>
-                <dd className="text-slate-100">
-                  {sim.result ? `${Math.max(0, sim.stepIndex + 1)} / ${sim.trace.length}` : "—"}
-                </dd>
-              </div>
-            </dl>
-
-            {sim.trace.length > 0 && (
-              <div className="mt-3 flex flex-wrap gap-1">
-                {sim.trace.map((t, i) => (
-                  <span
-                    key={i}
-                    className={cx(
-                      "rounded border px-1.5 py-0.5 font-mono text-xs",
-                      i === sim.stepIndex
-                        ? "border-accent bg-accent/20 text-cyan-100"
-                        : i < sim.stepIndex
-                        ? "border-ink-600 bg-ink-700 text-slate-300"
-                        : "border-ink-600 text-slate-600"
-                    )}
-                  >
-                    {t.symbol}
-                  </span>
-                ))}
-              </div>
-            )}
-
-            {sim.result && sim.finished && (
-              <div
-                className={cx(
-                  "mt-4 rounded border px-3 py-2 text-sm font-semibold",
-                  sim.result.accepted
-                    ? "border-emerald-400/50 bg-emerald-400/10 text-emerald-300"
-                    : "border-red-400/50 bg-red-400/10 text-red-300"
-                )}
-              >
-                {sim.result.accepted ? "ACCEPTED" : "REJECTED"}
-                <span className="ml-2 font-mono text-xs font-normal opacity-80">final state: {sim.result.final_state}</span>
-                <p className="mt-1 text-[11px] font-normal opacity-70">Result computed by the backend.</p>
-              </div>
-            )}
-          </Card>
-
-          {definition && (
-            <Card className="p-4">
-              <h3 className="mb-3 text-sm font-semibold text-slate-100">Transition table</h3>
-              <TransitionTable def={definition} currentState={sim.currentState} />
-            </Card>
-          )}
         </div>
-      </div>
 
-      <Card className="p-4">
-        <h3 className="mb-3 text-sm font-semibold text-slate-100">Transition history</h3>
-        {sim.stepIndex < 0 ? (
-          <p className="text-sm text-slate-500">Press Run or Step to begin. Each transition appears here.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[500px] text-left text-sm">
-              <thead className="text-xs uppercase text-slate-500">
-                <tr>
-                  <th className="px-2 py-1.5">#</th>
-                  <th className="px-2 py-1.5">Symbol</th>
-                  <th className="px-2 py-1.5">Transition</th>
-                  <th className="px-2 py-1.5">Explanation</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-ink-600">
-                {sim.trace.slice(0, sim.stepIndex + 1).map((t, i) => (
-                  <tr key={i} className={i === sim.stepIndex ? "bg-accent/10" : ""}>
-                    <td className="px-2 py-1.5 text-slate-500">{t.step ?? i + 1}</td>
-                    <td className="px-2 py-1.5 font-mono text-slate-100">'{t.symbol}'</td>
-                    <td className="px-2 py-1.5 font-mono text-slate-300">
-                      {t.from_state} → {t.to_state}
-                    </td>
-                    <td className="px-2 py-1.5 text-slate-400">
-                      {t.explanation ?? `Read '${t.symbol}' in state ${t.from_state}; moved to ${t.to_state}.`}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        {defState.loading && !definition && <Spinner label="Loading state diagram…" />}
+        {defState.error && !definition && (
+          <ErrorState message={defState.error} onRetry={defState.reload} />
+        )}
+        {definition && (
+          <AutomatonGraph
+            definition={definition}
+            currentState={sim.currentState ?? definition.initial_state}
+            activeTransition={activeTransition}
+            visited={visited}
+            accepted={sim.finished && sim.result?.accepted === true}
+            onlyTrace={onlyTrace}
+            showFallbackEdges={showFallback}
+          />
+        )}
+
+        {/* Compact horizontal execution readout & character tape below diagram */}
+        <div className="mt-4 grid gap-4 border-t border-border/70 pt-4 lg:grid-cols-3">
+          <div className="flex flex-wrap items-center gap-4 rounded-xl border border-border bg-muted/60 px-4 py-3 text-xs">
+            <div>
+              <span className="text-fg-muted">Active state: </span>
+              <span className="font-mono text-sm font-bold text-accent">
+                {sim.currentState ?? definition?.initial_state ?? "—"}
+              </span>
+            </div>
+            <div>
+              <span className="text-fg-muted">Symbol: </span>
+              <span className="font-mono text-sm font-semibold text-fg">
+                {sim.currentStep ? `'${sim.currentStep.symbol}'` : "—"}
+              </span>
+            </div>
+            <div>
+              <span className="text-fg-muted">Step: </span>
+              <span className="font-mono text-sm text-fg-secondary">
+                {sim.result ? `${Math.max(0, sim.stepIndex + 1)} / ${sim.trace.length}` : "—"}
+              </span>
+            </div>
+            {sim.playing && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-accent-tint px-2 py-0.5 font-medium text-accent">
+                <span className="h-1.5 w-1.5 animate-ping rounded-full bg-accent" />
+                Auto-playing
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-muted/40 px-4 py-3 lg:col-span-2">
+            {sim.trace.length === 0 ? (
+              <span className="text-xs text-fg-muted">
+                Input tape appears here once you press Auto-Play or Step Forward.
+              </span>
+            ) : (
+              sim.trace.map((t, i) => (
+                <span
+                  key={i}
+                  className={cx(
+                    "rounded border px-2 py-0.5 font-mono text-xs transition-colors",
+                    i === sim.stepIndex
+                      ? "border-accent bg-accent text-accent-contrast font-bold"
+                      : i < sim.stepIndex
+                      ? "border-accent/40 bg-accent-tint text-fg"
+                      : "border-border bg-surface text-fg-muted"
+                  )}
+                >
+                  {t.symbol === " " ? "␣" : t.symbol}
+                </span>
+              ))
+            )}
+          </div>
+        </div>
+
+        {sim.result && sim.finished && (
+          <div
+            className={cx(
+              "mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3",
+              sim.result.accepted
+                ? "border-emerald-500/40 bg-emerald-500/12 text-emerald-700 dark:text-emerald-200"
+                : "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-200"
+            )}
+          >
+            <div className="flex items-center gap-2 text-sm font-bold">
+              {sim.result.accepted ? (
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+              ) : (
+                <XCircle className="h-4 w-4 shrink-0" />
+              )}
+              {sim.result.accepted
+                ? "ACCEPTED — Pattern Matched"
+                : "REJECTED — Normal Input"}
+            </div>
+            <span className="font-mono text-xs opacity-85">
+              Final state: {sim.result.final_state} (computed by backend)
+            </span>
           </div>
         )}
       </Card>
+
+      {/* Transition Table & Step History */}
+      <div className="grid gap-5 lg:grid-cols-2">
+        {definition && (
+          <Card className="p-5">
+            <h3 className="mb-3 font-display text-base font-semibold text-fg">
+              Transition Table
+            </h3>
+            <TransitionTable def={definition} currentState={sim.currentState} />
+          </Card>
+        )}
+
+        <Card className="p-5">
+          <h3 className="mb-3 font-display text-base font-semibold text-fg">
+            Step-by-Step Trace
+          </h3>
+          {sim.stepIndex < 0 ? (
+            <p className="text-sm text-fg-muted">
+              Press Auto-Play or Step Forward to observe each state transition returned by the backend.
+            </p>
+          ) : (
+            <div className="max-h-72 overflow-y-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 border-b border-border bg-surface text-fg-muted">
+                  <tr>
+                    <th className="px-2.5 py-2">#</th>
+                    <th className="px-2.5 py-2">Symbol</th>
+                    <th className="px-2.5 py-2">Transition</th>
+                    <th className="px-2.5 py-2">Detail</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/60">
+                  {sim.trace.slice(0, sim.stepIndex + 1).map((t, i) => (
+                    <tr key={i} className={i === sim.stepIndex ? "bg-accent-tint" : ""}>
+                      <td className="px-2.5 py-2 font-mono text-fg-muted">{t.step ?? i + 1}</td>
+                      <td className="px-2.5 py-2 font-mono font-semibold text-fg">'{t.symbol}'</td>
+                      <td className="whitespace-nowrap px-2.5 py-2 font-mono text-accent">
+                        {t.from_state} → {t.to_state}
+                      </td>
+                      <td className="px-2.5 py-2 text-fg-secondary">
+                        {t.explanation ??
+                          `Read '${t.symbol}' in ${t.from_state}; moved to ${t.to_state}.`}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      </div>
     </div>
   );
 }

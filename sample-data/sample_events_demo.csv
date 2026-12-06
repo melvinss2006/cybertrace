@@ -1,0 +1,5 @@
+timestamp,source_ip,username,level,message
+2026-12-05T09:00:00Z,10.0.0.25,alice,INFO,user alice login succeeded
+2026-12-05T09:01:10Z,198.51.100.55,dave,WARN,user dave failed login
+2026-12-05T09:02:20Z,192.0.2.77,guest,ERROR,GET /login?user=' OR '1'='1
+2026-12-05T09:03:30Z,192.0.2.77,guest,WARN,GET /wp-login.php

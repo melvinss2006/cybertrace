@@ -12,8 +12,6 @@ function escapeRe(s: string) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Shows the original line unchanged. Highlights come from the backend's match ranges,
- *  or (for plain search) from the search text the user typed. */
 function Line({ entry, query }: { entry: LogEntry; query: string }) {
   const raw = entry.raw;
   let ranges: { start: number; end: number; kind: "match" | "query" }[] = [];
@@ -35,12 +33,16 @@ function Line({ entry, query }: { entry: LogEntry; query: string }) {
   const parts: JSX.Element[] = [];
   let pos = 0;
   ranges.forEach((r, i) => {
-    if (r.start < pos) return; // skip overlaps
+    if (r.start < pos) return;
     if (r.start > pos) parts.push(<Fragment key={`t${i}`}>{raw.slice(pos, r.start)}</Fragment>);
     parts.push(
       <mark
         key={`m${i}`}
-        className={r.kind === "match" ? "rounded bg-red-500/30 px-0.5 text-red-100" : "rounded bg-accent/30 px-0.5 text-cyan-100"}
+        className={
+          r.kind === "match"
+            ? "rounded bg-rose-500/25 px-0.5 text-rose-700 dark:text-rose-100"
+            : "rounded bg-accent-tint px-0.5 text-accent"
+        }
       >
         {raw.slice(r.start, r.end)}
       </mark>
@@ -49,7 +51,7 @@ function Line({ entry, query }: { entry: LogEntry; query: string }) {
   });
   parts.push(<Fragment key="rest">{raw.slice(pos)}</Fragment>);
 
-  return <span className="whitespace-pre-wrap break-all font-mono text-xs text-slate-200">{parts}</span>;
+  return <span className="whitespace-pre-wrap break-all font-mono text-xs leading-relaxed text-fg">{parts}</span>;
 }
 
 export default function LogExplorer() {
@@ -78,17 +80,43 @@ export default function LogExplorer() {
 
   return (
     <>
-      <PageHeader title="Log Explorer" subtitle="Search original log lines, exactly as received, with their associated alerts." />
+      <PageHeader
+        title="Log Explorer"
+        subtitle="Search original log lines, preserved verbatim from uploads, with linked alerts."
+      />
 
-      <Card className="mb-4 p-4">
+      <Card className="mb-5 p-4">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div className="relative lg:col-span-2">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
-            <input className={inputCls + " pl-9"} placeholder="Search log text…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search logs" />
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-fg-muted" />
+            <input
+              className={inputCls + " pl-9"}
+              placeholder="Search log text…"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              aria-label="Search logs"
+            />
           </div>
-          <input type="date" className={inputCls} value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" />
-          <input className={inputCls} placeholder="IP address" value={ip} onChange={(e) => setIp(e.target.value)} aria-label="IP address" />
-          <select className={inputCls} value={level} onChange={(e) => setLevel(e.target.value)} aria-label="Log level">
+          <input
+            type="date"
+            className={inputCls}
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            aria-label="Date"
+          />
+          <input
+            className={inputCls}
+            placeholder="IP address"
+            value={ip}
+            onChange={(e) => setIp(e.target.value)}
+            aria-label="IP address"
+          />
+          <select
+            className={inputCls}
+            value={level}
+            onChange={(e) => setLevel(e.target.value)}
+            aria-label="Log level"
+          >
             <option value="">All levels</option>
             {["DEBUG", "INFO", "WARN", "ERROR", "CRITICAL"].map((l) => (
               <option key={l} value={l}>
@@ -97,8 +125,13 @@ export default function LogExplorer() {
             ))}
           </select>
         </div>
-        <label className="mt-3 flex items-center gap-2 text-sm text-slate-300">
-          <input type="checkbox" checked={suspicious} onChange={(e) => setSuspicious(e.target.checked)} className="accent-cyan-400" />
+        <label className="mt-3 inline-flex cursor-pointer items-center gap-2 text-sm text-fg-secondary">
+          <input
+            type="checkbox"
+            checked={suspicious}
+            onChange={(e) => setSuspicious(e.target.checked)}
+            className="accent-violet-500"
+          />
           Show suspicious entries only
         </label>
       </Card>
@@ -107,22 +140,36 @@ export default function LogExplorer() {
         {logs.loading && <Spinner label="Searching logs…" />}
         {logs.error && <ErrorState message={logs.error} onRetry={logs.reload} />}
         {logs.data && items.length === 0 && (
-          <EmptyState title="No log entries found" description="Change the filters, or upload and analyse a log file first." />
+          <EmptyState
+            title="No log entries found"
+            description="Change the filters, or upload and analyse a log file first."
+          />
         )}
         {items.length > 0 && (
-          <ul className="divide-y divide-ink-600">
+          <ul className="divide-y divide-border/70">
             {items.map((e) => (
-              <li key={e.id} className={`flex gap-3 px-4 py-2.5 ${e.suspicious ? "bg-red-500/5" : ""}`}>
-                <span className="w-12 shrink-0 select-none text-right font-mono text-xs text-slate-600">{e.line_number}</span>
+              <li
+                key={e.id}
+                className={`flex gap-3 px-4 py-3 ${e.suspicious ? "bg-rose-500/5" : ""}`}
+              >
+                <span className="w-10 shrink-0 select-none text-right font-mono text-xs text-fg-muted">
+                  {e.line_number}
+                </span>
                 <div className="min-w-0 flex-1">
                   <Line entry={e} query={debouncedQ} />
                   {(e.suspicious || (e.alerts && e.alerts.length > 0)) && (
-                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2">
                       {e.suspicious && (
-                        <span className="rounded border border-red-500/40 bg-red-500/10 px-1.5 text-[11px] text-red-300">suspicious</span>
+                        <span className="rounded-full border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 text-[11px] font-medium text-rose-600 dark:text-rose-300">
+                          suspicious
+                        </span>
                       )}
                       {e.alerts?.map((a) => (
-                        <Link key={a.id} to={`/alerts?open=${a.id}`} className="flex items-center gap-1 text-xs text-accent hover:underline">
+                        <Link
+                          key={a.id}
+                          to={`/alerts?open=${a.id}`}
+                          className="flex items-center gap-1.5 text-xs font-medium text-accent hover:underline"
+                        >
                           <SeverityBadge severity={a.severity} /> alert #{String(a.id)}
                         </Link>
                       ))}
@@ -136,7 +183,7 @@ export default function LogExplorer() {
       </Card>
 
       {(page > 1 || hasNext) && (
-        <div className="mt-4 flex items-center justify-between text-sm text-slate-400">
+        <div className="mt-4 flex items-center justify-between text-sm text-fg-muted">
           <Button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}>
             Previous
           </Button>

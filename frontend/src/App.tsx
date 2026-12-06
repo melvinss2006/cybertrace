@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
 import ProtectedRoute from "./components/ProtectedRoute";
+import CursorFlow from "./components/CursorFlow";
 import AppLayout from "./layouts/AppLayout";
 import AuthPage from "./pages/AuthPage";
 import Dashboard from "./pages/Dashboard";
@@ -14,6 +15,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
+        <CursorFlow />
         <Routes>
           <Route path="/login" element={<AuthPage mode="login" />} />
           <Route path="/register" element={<AuthPage mode="register" />} />
@@ -24,6 +26,7 @@ export default function App() {
               <Route path="/alerts" element={<AlertsPage />} />
               <Route path="/logs" element={<LogExplorer />} />
               <Route path="/toc" element={<TocLab />} />
+              <Route path="/automata" element={<TocLab />} />
               <Route path="/reports" element={<ReportsPage />} />
             </Route>
           </Route>

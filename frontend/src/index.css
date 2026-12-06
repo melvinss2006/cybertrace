@@ -2,8 +2,41 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
+:root,
+[data-theme="dark"] {
   color-scheme: dark;
+  --bg-canvas: #130f1d;
+  --bg-surface: #1b162b;
+  --bg-elevated: #251f3b;
+  --bg-muted: #171226;
+  --border-subtle: #332a52;
+  --text-primary: #f5f3ff;
+  --text-secondary: #cdc5e8;
+  --text-muted: #9388b8;
+  --accent: #8b5cf6;
+  --accent-soft: #a78bfa;
+  --accent-contrast: #ffffff;
+  --accent-tint: rgba(139, 92, 246, 0.16);
+  --grid-line: rgba(167, 139, 250, 0.06);
+  --scroll-thumb: #3b3060;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg-canvas: #faf8ff;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f2ecff;
+  --bg-muted: #f5f1ff;
+  --border-subtle: #dfd5f6;
+  --text-primary: #1c1530;
+  --text-secondary: #4a3d70;
+  --text-muted: #6f6394;
+  --accent: #6d28d9;
+  --accent-soft: #7c3aed;
+  --accent-contrast: #ffffff;
+  --accent-tint: rgba(109, 40, 217, 0.1);
+  --grid-line: rgba(109, 40, 217, 0.06);
+  --scroll-thumb: #c8b8ef;
 }
 
 html,
@@ -14,28 +47,61 @@ body,
 
 body {
   margin: 0;
-  background-color: #0a0f1c;
-  color: #cbd5e1;
-  font-family: "Inter", ui-sans-serif, system-ui, sans-serif;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
+  transition: background-color 200ms ease, color 200ms ease;
+}
+
+/* Editorial retro-purple backdrop used on auth and subtle headers */
+.retro-backdrop {
+  background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(60% 50% at 18% 12%, rgba(139, 92, 246, 0.22), transparent 70%),
+    radial-gradient(45% 45% at 85% 85%, rgba(168, 85, 247, 0.16), transparent 70%),
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
 }
 
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #22304d;
+  background: var(--scroll-thumb);
   border-radius: 6px;
 }
 
-/* React Flow dark tweaks */
+/* React Flow theme controls */
+.react-flow__controls {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2) !important;
+  border: 1px solid var(--border-subtle) !important;
+  border-radius: 8px !important;
+  overflow: hidden;
+}
 .react-flow__controls button {
-  background: #111a2e;
-  border-bottom: 1px solid #22304d;
-  fill: #cbd5e1;
+  background: var(--bg-surface) !important;
+  border-bottom: 1px solid var(--border-subtle) !important;
+  fill: var(--text-secondary) !important;
+}
+.react-flow__controls button:hover {
+  background: var(--bg-elevated) !important;
 }
 .react-flow__attribution {
   background: transparent !important;
-  opacity: 0.5;
+  color: var(--text-muted) !important;
+  opacity: 0.55;
+}
+
+@keyframes ct-ripple {
+  0% {
+    transform: translate(-50%, -50%) scale(0);
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(22);
+    opacity: 0;
+  }
 }

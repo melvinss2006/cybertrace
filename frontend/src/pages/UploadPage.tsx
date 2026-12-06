@@ -3,12 +3,12 @@ import { Link } from "react-router-dom";
 import { File as FileIcon, UploadCloud, X } from "lucide-react";
 import { analysesApi, uploadsApi } from "../api/services";
 import { errorMessage } from "../api/client";
-import { Button, Card, InlineError, PageHeader, ProgressBar, SeverityBadge } from "../components/ui";
+import { Button, Card, InlineError, PageHeader, ProgressBar, SeverityBadge, cx } from "../components/ui";
 import { formatBytes, formatNumber } from "../utils/format";
 import type { Analysis, Severity } from "../types";
 
 const ALLOWED = [".txt", ".log", ".csv"];
-const MAX_MB = 50; // UI guard only. Confirm the real limit with Person 1.
+const MAX_MB = 50;
 
 type Phase = "ready" | "uploading" | "analysing" | "done" | "error";
 interface Item {
@@ -80,14 +80,14 @@ export default function UploadPage() {
       patch(item.key, { phase: "analysing" });
       let a = await analysesApi.start(up.id);
       patch(item.key, { analysis: a });
-      // Real status polling: we ask the backend until it reports a final status.
       while (a.status === "queued" || a.status === "processing") {
         await sleep(1500);
         if (!mounted.current) return;
         a = await analysesApi.get(a.id);
         patch(item.key, { analysis: a });
       }
-      if (a.status === "failed") patch(item.key, { phase: "error", error: a.error ?? "Analysis failed." });
+      if (a.status === "failed")
+        patch(item.key, { phase: "error", error: a.error ?? "Analysis failed." });
       else patch(item.key, { phase: "done" });
     } catch (e) {
       patch(item.key, { phase: "error", error: errorMessage(e) });
@@ -110,7 +110,7 @@ export default function UploadPage() {
     <>
       <PageHeader
         title="Upload & Analyse"
-        subtitle="Upload TXT, LOG or CSV files. Analysis runs on the backend and progress is reported live."
+        subtitle="Upload TXT, LOG, or CSV files. Detection runs deterministically on the backend."
       />
 
       <div
@@ -124,13 +124,18 @@ export default function UploadPage() {
         role="button"
         tabIndex={0}
         onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && inputRef.current?.click()}
-        className={`cursor-pointer rounded-md border-2 border-dashed px-6 py-12 text-center transition-colors ${
-          dragging ? "border-accent bg-accent/5" : "border-ink-600 bg-ink-800 hover:border-accent/50"
-        }`}
+        className={cx(
+          "cursor-pointer rounded-2xl border-2 border-dashed px-6 py-12 text-center transition-colors",
+          dragging
+            ? "border-accent bg-accent-tint"
+            : "border-border bg-surface hover:border-accent/60 hover:bg-elevated/40"
+        )}
       >
-        <UploadCloud className="mx-auto mb-3 h-10 w-10 text-accent" />
-        <p className="text-sm text-slate-100">Drag and drop log files here, or click to browse</p>
-        <p className="mt-1 text-xs text-slate-500">
+        <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-accent-tint text-accent">
+          <UploadCloud className="h-6 w-6" />
+        </div>
+        <p className="text-sm font-medium text-fg">Drag and drop log files here, or click to browse</p>
+        <p className="mt-1 text-xs text-fg-muted">
           Supported: {ALLOWED.join(", ")} · up to {MAX_MB} MB each
         </p>
         <input
@@ -147,7 +152,7 @@ export default function UploadPage() {
       </div>
 
       {rejected.length > 0 && (
-        <div className="mt-3 space-y-1">
+        <div className="mt-3 space-y-1.5">
           {rejected.map((r) => (
             <InlineError key={r} message={r} />
           ))}
@@ -168,17 +173,17 @@ export default function UploadPage() {
               <Card key={item.key} className="p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-3">
-                    <FileIcon className="h-5 w-5 shrink-0 text-slate-400" />
+                    <FileIcon className="h-5 w-5 shrink-0 text-accent" />
                     <div className="min-w-0">
-                      <div className="truncate text-sm text-slate-100">{item.file.name}</div>
-                      <div className="text-xs text-slate-500">{formatBytes(item.file.size)}</div>
+                      <div className="truncate text-sm font-medium text-fg">{item.file.name}</div>
+                      <div className="text-xs text-fg-muted">{formatBytes(item.file.size)}</div>
                     </div>
                   </div>
                   {(item.phase === "ready" || item.phase === "error") && (
                     <button
                       aria-label={`Remove ${item.file.name}`}
                       onClick={() => setItems((p) => p.filter((i) => i.key !== item.key))}
-                      className="text-slate-500 hover:text-red-300"
+                      className="rounded p-1 text-fg-muted transition-colors hover:bg-elevated hover:text-rose-500"
                     >
                       <X className="h-4 w-4" />
                     </button>
@@ -187,13 +192,13 @@ export default function UploadPage() {
 
                 {item.phase === "uploading" && (
                   <div className="mt-3">
-                    <div className="mb-1 text-xs text-slate-400">Uploading… {item.uploadPct}%</div>
+                    <div className="mb-1 text-xs text-fg-muted">Uploading… {item.uploadPct}%</div>
                     <ProgressBar value={item.uploadPct} />
                   </div>
                 )}
                 {item.phase === "analysing" && (
                   <div className="mt-3">
-                    <div className="mb-1 flex justify-between text-xs text-slate-400">
+                    <div className="mb-1 flex justify-between text-xs text-fg-muted">
                       <span className="capitalize">Backend status: {a?.status ?? "starting"}</span>
                       <span>
                         {progress !== null ? `${progress}%` : ""}
@@ -211,28 +216,34 @@ export default function UploadPage() {
                   </div>
                 )}
                 {item.phase === "done" && a && (
-                  <div className="mt-3 rounded border border-ink-600 bg-ink-900 p-3 text-sm">
-                    <div className="mb-2 font-medium text-emerald-300">Analysis complete</div>
+                  <div className="mt-3 rounded-xl border border-border bg-muted/70 p-3.5 text-sm">
+                    <div className="mb-2.5 font-semibold text-emerald-600 dark:text-emerald-300">
+                      Analysis complete
+                    </div>
                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                       <div>
-                        <div className="text-xs text-slate-500">Entries processed</div>
-                        <div className="text-slate-100">{formatNumber(a.total_entries)}</div>
+                        <div className="text-xs text-fg-muted">Entries processed</div>
+                        <div className="font-mono font-semibold text-fg">
+                          {formatNumber(a.total_entries)}
+                        </div>
                       </div>
                       <div>
-                        <div className="text-xs text-slate-500">Suspicious entries</div>
-                        <div className="text-slate-100">{formatNumber(a.suspicious_count)}</div>
+                        <div className="text-xs text-fg-muted">Suspicious entries</div>
+                        <div className="font-mono font-semibold text-fg">
+                          {formatNumber(a.suspicious_count)}
+                        </div>
                       </div>
                       <div className="col-span-2 flex flex-wrap items-center gap-2 sm:col-span-1">
                         {(["critical", "high", "medium", "low"] as Severity[]).map((s) =>
                           a.severity_counts?.[s] ? (
-                            <span key={s} className="flex items-center gap-1 text-xs">
+                            <span key={s} className="flex items-center gap-1 text-xs text-fg-secondary">
                               <SeverityBadge severity={s} /> {a.severity_counts[s]}
                             </span>
                           ) : null
                         )}
                       </div>
                     </div>
-                    <div className="mt-3 flex gap-3 text-xs">
+                    <div className="mt-3 flex gap-4 text-xs font-semibold">
                       <Link to="/alerts" className="text-accent hover:underline">
                         View alerts
                       </Link>
@@ -251,7 +262,9 @@ export default function UploadPage() {
               Start analysis
             </Button>
             <Button
-              onClick={() => setItems((p) => p.filter((i) => i.phase === "uploading" || i.phase === "analysing"))}
+              onClick={() =>
+                setItems((p) => p.filter((i) => i.phase === "uploading" || i.phase === "analysing"))
+              }
               disabled={busy}
             >
               Clear list

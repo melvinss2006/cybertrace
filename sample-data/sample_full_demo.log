@@ -1,0 +1,15 @@
+2026-12-05T08:10:02Z INFO auth service: user alice login succeeded from 10.0.0.15
+2026-12-05T08:11:10Z WARN auth service: user bob failed login from 203.0.113.42
+2026-12-05T08:11:22Z WARN auth service: user bob failed login from 203.0.113.42
+2026-12-05T08:11:35Z WARN auth service: user admin failed login from 203.0.113.42
+2026-12-05T08:11:48Z WARN auth service: user root failed login from 203.0.113.42
+2026-12-05T08:12:01Z WARN auth service: user guest failed login from 203.0.113.42
+2026-12-05T08:14:12Z WARN auth service: user charlie failed login from 198.51.100.77
+2026-12-05T08:14:25Z WARN auth service: user charlie failed login from 198.51.100.77
+2026-12-05T08:14:40Z WARN auth service: user charlie failed login from 198.51.100.77
+2026-12-05T08:15:33Z INFO web gateway: 198.51.100.10 GET /api/v1/health 200
+2026-12-05T08:16:40Z ERROR web gateway: 192.0.2.88 GET /search?q=1%20OR%201=1-- 400
+2026-12-05T08:16:55Z ERROR web gateway: 192.0.2.88 GET /items?id=1%20UNION%20SELECT%20password 400
+2026-12-05T08:17:05Z WARN web gateway: 192.0.2.99 GET /../../../../app/config.bak 403
+2026-12-05T08:17:20Z WARN web gateway: 192.0.2.99 GET /.env 404
+2026-12-05T08:18:00Z WARN auth service: invalid login attempt from 999.999.1.1

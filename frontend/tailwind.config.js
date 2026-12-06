@@ -1,22 +1,29 @@
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
+  darkMode: ["class", '[data-theme="dark"]'],
   theme: {
     extend: {
       colors: {
-        ink: {
-          DEFAULT: "#0a0f1c",
-          900: "#0d1424",
-          800: "#111a2e",
-          700: "#17223a",
-          600: "#22304d",
+        canvas: "var(--bg-canvas)",
+        surface: "var(--bg-surface)",
+        elevated: "var(--bg-elevated)",
+        muted: "var(--bg-muted)",
+        border: "var(--border-subtle)",
+        fg: "var(--text-primary)",
+        "fg-secondary": "var(--text-secondary)",
+        "fg-muted": "var(--text-muted)",
+        accent: {
+          DEFAULT: "var(--accent)",
+          soft: "var(--accent-soft)",
+          contrast: "var(--accent-contrast)",
+          tint: "var(--accent-tint)",
         },
-        accent: { DEFAULT: "#22d3ee", dim: "#0e7490" },
-        ok: "#34d399",
       },
       fontFamily: {
-        sans: ["Inter", "ui-sans-serif", "system-ui", "sans-serif"],
-        mono: ["JetBrains Mono", "ui-monospace", "SFMono-Regular", "monospace"],
+        display: ['"Playfair Display"', "Georgia", "serif"],
+        sans: ['"Plus Jakarta Sans"', "Inter", "ui-sans-serif", "system-ui", "sans-serif"],
+        mono: ['"JetBrains Mono"', "ui-monospace", "SFMono-Regular", "monospace"],
       },
     },
   },

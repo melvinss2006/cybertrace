@@ -15,20 +15,20 @@ export function formatNumber(n?: number | null): string {
 }
 
 export const SEVERITY_COLORS: Record<string, string> = {
-  critical: "#f87171",
-  high: "#fb923c",
-  medium: "#fbbf24",
-  low: "#60a5fa",
+  critical: "#e11d48",
+  high: "#ea580c",
+  medium: "#d97706",
+  low: "#7c3aed",
 };
 
 export const CHART_PALETTE = [
-  "#22d3ee",
-  "#34d399",
-  "#a78bfa",
-  "#fbbf24",
-  "#fb7185",
-  "#60a5fa",
-  "#f472b6",
+  "#8b5cf6",
+  "#ec4899",
+  "#0ea5e9",
+  "#10b981",
+  "#f59e0b",
+  "#6366f1",
+  "#f43f5e",
 ];
 
 export const STATUS_LABELS: Record<string, string> = {
